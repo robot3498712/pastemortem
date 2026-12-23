@@ -1,0 +1,46 @@
+{
+  "hostname": "status.example.org",
+  "name": "Example",
+  "ssh_alias": "myserver",
+  "path": "/status",
+  "port": 8443,
+  "tls_cert": "/etc/letsencrypt/live/status.example.org/fullchain.pem",
+  "tls_key": "/etc/letsencrypt/live/status.example.org/privkey.pem",
+  "claude_access": "/usr/local/sbin/ai-access",
+  "public_ports": {
+    "tcp": [22, 80, 443, 8443],
+    "udp": [1194]
+  },
+  "site_checks": [
+    "https://{host}/",
+    "https://wiki.example.org/login"
+  ],
+  "maintenance_notes": [
+    "Dump the wiki database to /var/backups before updating the wiki.",
+    "The staging container may be stopped. Leave it alone."
+  ],
+  "auto_components": true,
+  "components": {
+    "nginx": { "package": "nginx", "unit": "nginx" },
+    "SSH": { "package": "openssh-server", "unit": "ssh" },
+    "Certificate renewal": { "unit": "certbot.timer" },
+    "Gitea": {
+      "unit": "gitea",
+      "command": ["/usr/local/bin/gitea", "--version"],
+      "user": "git",
+      "pattern": "version ([0-9.]+)",
+      "repository": "go-gitea/gitea"
+    },
+    "Vaultwarden": {
+      "container": "vaultwarden",
+      "pattern": ":([0-9.]+)$",
+      "repository": "dani-garcia/vaultwarden"
+    },
+    "Wiki": {
+      "unit": "wiki",
+      "file": "/srv/wiki/VERSION",
+      "repository": "example/wiki"
+    },
+    "Printing": { "package": "cups", "unit": "cups", "allow_disabled": true }
+  }
+}

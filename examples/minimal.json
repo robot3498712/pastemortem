@@ -1,0 +1,8 @@
+{
+  "hostname": "status.example.org",
+  "ssh_alias": "myserver",
+  "port": 8443,
+  "deployment": {
+    "self_signed": true
+  }
+}

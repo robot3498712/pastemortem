@@ -1,0 +1,12 @@
+[Unit]
+Description=Apply one allowlisted dashboard request
+StartLimitIntervalSec=60s
+StartLimitBurst=12
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pastemortem/pastemortem action
+TimeoutStartSec=30s
+UMask=0077
+PrivateTmp=yes
+LockPersonality=yes

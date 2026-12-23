@@ -1,0 +1,70 @@
+# Managed by pastemortem install
+limit_req_zone $binary_remote_addr zone=pastemortem-status_requests:1m rate=2r/s;
+limit_conn_zone $binary_remote_addr zone=pastemortem-status_clients:1m;
+limit_conn_zone $server_name zone=pastemortem-status_total:1m;
+
+server {
+    listen 8443 ssl;
+    listen [::]:8443 ssl;
+    server_name example.test;
+    ssl_certificate /etc/ssl/status.crt;
+    ssl_certificate_key /etc/ssl/status.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers off;
+    set_real_ip_from 192.0.2.0/24;
+    set_real_ip_from 2001:db8::/32;
+    real_ip_header X-Client-IP;
+    real_ip_recursive on;
+
+    add_header Referrer-Policy same-origin always;
+    add_header X-Frame-Options DENY always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-XSS-Protection "1; mode=block" always;
+    add_header Cross-Origin-Resource-Policy same-origin always;
+    add_header Cross-Origin-Opener-Policy same-origin always;
+    add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" always;
+    access_log off;
+
+    if ($host != example.test) { return 404; }
+    if ($request_uri !~ "^/tools/status/(dashboard[.](css|js))?([?]|$)") { return 404; }
+
+    location = /tools/status/ {
+        limit_req zone=pastemortem-status_requests burst=8 nodelay;
+        limit_req_status 429;
+        limit_conn pastemortem-status_clients 4;
+        limit_conn pastemortem-status_total 12;
+        limit_conn_status 429;
+        client_max_body_size 4k;
+        proxy_pass http://unix:/run/status/http.sock;
+        proxy_http_version 1.0;
+        proxy_set_header Host example.test:8443;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Content-Type $content_type;
+        proxy_set_header Origin $http_origin;
+        proxy_pass_request_headers off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 12s;
+        proxy_hide_header X-Dashboard-Auth-Failure;
+        proxy_hide_header Referrer-Policy;
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header Cross-Origin-Resource-Policy;
+        proxy_hide_header Cross-Origin-Opener-Policy;
+        proxy_hide_header Content-Security-Policy;
+        access_log /var/log/status-auth.log combined if=$upstream_http_x_dashboard_auth_failure;
+    }
+
+    location = /tools/status/dashboard.css {
+        charset utf-8;
+        charset_types text/css;
+        types { text/css css; }
+        alias /opt/status/web/dashboard.css;
+    }
+    location = /tools/status/dashboard.js {
+        charset utf-8;
+        charset_types text/javascript;
+        types { text/javascript js; }
+        alias /opt/status/web/dashboard.js;
+    }
+    location / { return 404; }
+}

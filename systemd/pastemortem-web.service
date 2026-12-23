@@ -1,0 +1,29 @@
+[Unit]
+Description=Status dashboard HTTP server
+Requires=pastemortem.socket
+After=pastemortem.socket
+
+[Service]
+User=pastemortem
+Group=pastemortem
+ExecStart=/opt/pastemortem/pastemortem serve
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=/var/lib/pastemortem/inventory
+ReadWritePaths=/run/pastemortem/spool
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+LimitNOFILE=256
+TasksMax=32
+MemoryMax=128M

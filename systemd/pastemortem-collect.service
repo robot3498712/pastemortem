@@ -1,0 +1,19 @@
+[Unit]
+Description=Collect dashboard status
+
+[Service]
+Type=oneshot
+ExecStart=/opt/pastemortem/pastemortem collect
+TimeoutStartSec=90s
+Nice=10
+IOSchedulingClass=idle
+UMask=0027
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/pastemortem
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes

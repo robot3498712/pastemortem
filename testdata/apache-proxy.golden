@@ -1,0 +1,68 @@
+# Managed by pastemortem install
+<IfModule !ssl_module>
+    LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+</IfModule>
+<IfModule !rewrite_module>
+    LoadModule rewrite_module /usr/lib/apache2/modules/mod_rewrite.so
+</IfModule>
+<IfModule !headers_module>
+    LoadModule headers_module /usr/lib/apache2/modules/mod_headers.so
+</IfModule>
+<IfModule !proxy_module>
+    LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+</IfModule>
+<IfModule !proxy_http_module>
+    LoadModule proxy_http_module /usr/lib/apache2/modules/mod_proxy_http.so
+</IfModule>
+<IfModule !remoteip_module>
+    LoadModule remoteip_module /usr/lib/apache2/modules/mod_remoteip.so
+</IfModule>
+
+Listen 8443 https
+<VirtualHost *:8443>
+    ServerName example.test
+    SSLEngine on
+    SSLCertificateFile /etc/ssl/status.crt
+    SSLCertificateKeyFile /etc/ssl/status.key
+    SSLProtocol -all +TLSv1.2 +TLSv1.3
+    SSLCipherSuite HIGH:!aNULL:!MD5
+    SSLHonorCipherOrder off
+    RemoteIPHeader X-Client-IP
+    RemoteIPInternalProxy 192.0.2.0/24
+    RemoteIPInternalProxy 2001:db8::/32
+
+    RewriteEngine on
+    RewriteCond expr "tolower(%{HTTP_HOST}) != 'example.test' && tolower(%{HTTP_HOST}) != 'example.test:8443'"
+    RewriteRule ^ - [R=404,L]
+    RewriteCond %{THE_REQUEST} "!^[A-Z]+ /tools/status/(dashboard[.](css|js))?([?][^ ]*)? HTTP/"
+    RewriteRule ^ - [R=404,L]
+
+    Header always set Referrer-Policy same-origin
+    Header always set X-Frame-Options DENY
+    Header always set X-Content-Type-Options nosniff
+    Header always set X-XSS-Protection "1; mode=block"
+    Header always set Cross-Origin-Resource-Policy same-origin
+    Header always set Cross-Origin-Opener-Policy same-origin
+    Header always set Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+    ProxyRequests off
+    ProxyPreserveHost on
+    ProxyAddHeaders off
+    ProxyPass "/tools/status/dashboard.css" "!"
+    ProxyPass "/tools/status/dashboard.js" "!"
+    ProxyPass "/tools/status/" "unix:/run/status/http.sock|http://localhost/tools/status/" connectiontimeout=3 timeout=12
+    <LocationMatch "^/tools/status/$">
+        LimitRequestBody 4096
+        RequestHeader set Host "example.test:8443"
+        RequestHeader set X-Dashboard-Client "expr=%{REMOTE_ADDR}"
+    </LocationMatch>
+
+    AliasMatch "^/tools/status/(dashboard[.](css|js))$" "/opt/status/web/$1"
+    <Directory "/opt/status/web">
+        Options None
+        AllowOverride None
+        Require all granted
+        AddType text/css .css
+        AddType text/javascript .js
+    </Directory>
+</VirtualHost>

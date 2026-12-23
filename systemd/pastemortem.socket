@@ -1,0 +1,15 @@
+[Unit]
+Description=Local HTTP socket for the dashboard
+After=systemd-tmpfiles-setup.service
+
+[Socket]
+ListenStream=/run/pastemortem/http.sock
+SocketUser=www-data
+SocketGroup=www-data
+SocketMode=0600
+Accept=no
+Service=pastemortem-web.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

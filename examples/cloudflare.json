@@ -1,0 +1,17 @@
+{
+  "hostname": "status.example.org",
+  "name": "Example behind Cloudflare",
+  "ssh_alias": "myserver",
+  "port": 8443,
+  "tls_cert": "/etc/ssl/status/server.pem",
+  "tls_key": "/etc/ssl/status/server.key",
+  "auto_components": true,
+  "deployment": {
+    "web_server": "nginx",
+    "proxy": {
+      "client_header": "CF-Connecting-IP",
+      "trusted_cidrs_file": "cloudflare-cidrs.txt",
+      "only_from_proxy": true
+    }
+  }
+}
