@@ -93,6 +93,7 @@ The installed config is `/etc/pastemortem.json`. [examples/full.json](examples/f
 | `inventory_web_root`, `inventory_crontabs` | Defaults: `/var/www`, `/var/spool/cron/crontabs`. |
 | `inventory_dynamic_listeners` | User ID to program name, for services that listen on changing ports. |
 | `claude_access` | Optional helper that switches Claude's SSH access on and off, see below. |
+| `status_api` | Enable the read-only status API. Defaults to `false`. |
 | `watch_directory`, `watch_directory_user` | Optional directory whose size to show, and the user to measure it as. |
 
 ### Components
@@ -130,6 +131,44 @@ If `claude_access` names a program, the page offers buttons to turn access on fo
 
 If it uses a systemd timer named after itself with `-off` appended, such as `ai-access-off.timer`, the inventory does not report that timer as a change.
 
+### Checking status remotely
+
+Set `"status_api": true` in the installed host config and run
+`sudo /opt/pastemortem/pastemortem status-token` on the server. Use `--config`
+if the install uses a different config path. The command creates or rotates the
+token and prints it once. The server stores its SHA-256 hash in the state directory
+as a root-owned file readable by the web service group. Run `status-token --remove`
+to revoke it immediately. With the API disabled or the token absent, the route returns 404.
+
+Save the token alone in a local file readable only by you, such as
+`$HOME/.config/pastemortem/status-token` with mode 0600. This curl command reads
+it into the Authorization header via stdin.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$(cat "$HOME/.config/pastemortem/status-token")" |
+  curl --disable --fail --silent --show-error --max-time 15 --header @- \
+    'https://status.example.org:8443/status/api/status'
+```
+
+For self-signed TLS, pass the trusted certificate with curl's `--cacert` option.
+Use your configured host, port and path. The response is JSON with `version` (1),
+`generated` (Unix seconds, or 0 if unavailable), `stale`, `pressing`, and an
+`issues` array of `severity`, `kind` and `message`. Each issue has severity
+`pressing` or `advisory`. Pressing issues include failed units and services,
+a root filesystem at least 95% full, TLS expiry in fewer than 14 days,
+unreviewed inventory drift, incomplete collection, and snapshots older than
+20 minutes. Security updates are pressing when APT labels a candidate's suite
+with a `-security` suffix, including held packages. Routine updates and pending
+reboots are advisory.
+
+Paste this into Claude's instructions alongside the curl command for your host.
+
+> When I ask you to check this server, run the supplied GET command once. Keep
+> the token private. Report pressing issues first and distinguish advisory issues.
+> If the request fails, the response version is unfamiliar, or the snapshot is
+> stale, say that current health could not be verified. Ask me before taking any
+> other action, including refreshing the dashboard or changing anything on the server.
+
 ### Behind a proxy such as Cloudflare
 
 [examples/cloudflare.json](examples/cloudflare.json) takes the visitor's address from the proxy's header, for rate limits and the login log. With `only_from_proxy`, the virtual host refuses connections that do not come from the proxy or the server itself. [The address list](examples/cloudflare-cidrs.txt) is a snapshot, so compare it with the current [IPv4](https://www.cloudflare.com/ips-v4) and [IPv6](https://www.cloudflare.com/ips-v6) lists. The installer writes the addresses into the installed config and the virtual host.
@@ -163,6 +202,19 @@ sudo /opt/pastemortem/pastemortem uninstall --config /etc/pastemortem.json --dry
 ```
 
 An upgrade replaces the program and its stylesheet and script. It keeps the config, units, virtual host, password and inventory, and signs you out. A rollback goes back one release.
+
+To enable the status API on an upgraded installation, update the existing virtual
+host using the current [nginx template](installer-nginx.conf) or
+[Apache template](installer-apache.conf). Substitute the values already in your
+vhost. For nginx, add the API log format, extend the raw URI check and add the
+exact API location with the existing rate-limit zones. For Apache, extend the raw
+request check to pass the exact API route through the existing dashboard proxy
+rule. Extend the normalized client header and body limit to the API and apply
+the Authorization and logging directives. Keep any custom access log formats free of
+Authorization headers. If the install has a Fail2ban jail, update its filter
+with the `jailFilter` definition in [install_render.go](install_render.go).
+Check the web server and Fail2ban configurations, then reload the services
+whose configuration changed before enabling the API.
 
 An uninstall also removes the installed config, so copy it first if you want to keep it. The account, state, login log and generated certificate stay.
 

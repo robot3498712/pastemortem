@@ -49,6 +49,7 @@ type configuration struct {
 	TLSKey           string               `json:"tls_key"`
 	Deployment       deploymentConfig     `json:"deployment"`
 	ClaudeAccess     string               `json:"claude_access"`
+	StatusAPI        bool                 `json:"status_api"`
 	ClaudeExpiry     string               `json:"claude_expiry_file"`
 	IsolatedFail2ban bool                 `json:"isolated_fail2ban"`
 	WatchPath        string               `json:"watch_directory"`
@@ -146,7 +147,7 @@ func (c configuration) authority() string {
 	return net.JoinHostPort(c.Hostname, strconv.Itoa(c.Port))
 }
 
-func atomicWrite(path string, mode os.FileMode, write func(io.Writer) error) error {
+func atomicWrite(path string, mode os.FileMode, write func(*os.File) error) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".dashboard-")
 	if err != nil {
 		return err
@@ -160,7 +161,7 @@ func atomicWrite(path string, mode os.FileMode, write func(io.Writer) error) err
 }
 
 func writeJSON(path string, mode os.FileMode, value any) error {
-	return atomicWrite(path, mode, func(w io.Writer) error {
+	return atomicWrite(path, mode, func(w *os.File) error {
 		return json.NewEncoder(w).Encode(value)
 	})
 }
@@ -192,7 +193,7 @@ func passwordCommand(state string) error {
 	if err != nil {
 		return err
 	}
-	return atomicWrite(filepath.Join(state, "password"), 0640, func(w io.Writer) error {
+	return atomicWrite(filepath.Join(state, "password"), 0640, func(w *os.File) error {
 		_, err := fmt.Fprintf(w, "%s\n", hash)
 		return err
 	})
@@ -200,7 +201,7 @@ func passwordCommand(state string) error {
 
 func runMain(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: " + program + " {install|upgrade|uninstall|rollback|serve|collect|action|inventory|password|check-config} [options]")
+		return errors.New("usage: " + program + " {install|upgrade|uninstall|rollback|serve|collect|action|inventory|password|status-token|check-config} [options]")
 	}
 	command := args[0]
 	switch command {
@@ -208,6 +209,10 @@ func runMain(args []string) error {
 		return deploymentCommand(command, args[1:])
 	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
+	var removeToken bool
+	if command == "status-token" {
+		f.BoolVar(&removeToken, "remove", false, "revoke the status API token")
+	}
 	configPath := f.String("config", defaultConfig(), "host configuration")
 	state := f.String("state", "", "state directory (default from the config)")
 	runtime := f.String("runtime", "", "runtime directory (default from the config)")
@@ -239,6 +244,8 @@ func runMain(args []string) error {
 		return nil
 	case "password":
 		return passwordCommand(*state)
+	case "status-token":
+		return statusTokenCommand(c, *state, removeToken)
 	case "serve":
 		return serve(c, *configPath, *state, *runtime, *socket, *apacheEdge)
 	case "collect":

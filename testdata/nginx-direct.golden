@@ -2,6 +2,7 @@
 limit_req_zone $binary_remote_addr zone=pastemortem-status_requests:1m rate=2r/s;
 limit_conn_zone $binary_remote_addr zone=pastemortem-status_clients:1m;
 limit_conn_zone $server_name zone=pastemortem-status_total:1m;
+log_format pastemortem-status_status_api '$remote_addr - - [$time_local] "$request_method /tools/status/api/status" $status $body_bytes_sent';
 
 server {
     listen 8443 ssl;
@@ -24,7 +25,7 @@ server {
     access_log off;
 
     if ($host != example.test) { return 404; }
-    if ($request_uri !~ "^/tools/status/(dashboard[.](css|js))?([?]|$)") { return 404; }
+    if ($request_uri !~ "^/tools/status/(dashboard[.](css|js)|api/status)?([?]|$)") { return 404; }
 
     location = /tools/status/ {
         limit_req zone=pastemortem-status_requests burst=8 nodelay;
@@ -36,9 +37,6 @@ server {
         proxy_pass http://unix:/run/status/http.sock;
         proxy_http_version 1.0;
         proxy_set_header Host example.test:8443;
-        proxy_set_header Cookie $http_cookie;
-        proxy_set_header Content-Type $content_type;
-        proxy_set_header Origin $http_origin;
         proxy_pass_request_headers off;
         proxy_connect_timeout 3s;
         proxy_read_timeout 12s;
@@ -48,7 +46,33 @@ server {
         proxy_hide_header Cross-Origin-Resource-Policy;
         proxy_hide_header Cross-Origin-Opener-Policy;
         proxy_hide_header Content-Security-Policy;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Content-Type $content_type;
+        proxy_set_header Origin $http_origin;
         access_log /var/log/status-auth.log combined if=$upstream_http_x_dashboard_auth_failure;
+    }
+
+    location = /tools/status/api/status {
+        limit_req zone=pastemortem-status_requests burst=8 nodelay;
+        limit_req_status 429;
+        limit_conn pastemortem-status_clients 4;
+        limit_conn pastemortem-status_total 12;
+        limit_conn_status 429;
+        client_max_body_size 4k;
+        proxy_pass http://unix:/run/status/http.sock;
+        proxy_http_version 1.0;
+        proxy_set_header Host example.test:8443;
+        proxy_pass_request_headers off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 12s;
+        proxy_hide_header X-Dashboard-Auth-Failure;
+        proxy_hide_header Referrer-Policy;
+        proxy_hide_header X-Content-Type-Options;
+        proxy_hide_header Cross-Origin-Resource-Policy;
+        proxy_hide_header Cross-Origin-Opener-Policy;
+        proxy_hide_header Content-Security-Policy;
+        proxy_set_header Authorization $http_authorization;
+        access_log /var/log/status-auth.log pastemortem-status_status_api if=$upstream_http_x_dashboard_auth_failure;
     }
 
     location = /tools/status/dashboard.css {

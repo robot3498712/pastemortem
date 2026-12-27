@@ -102,7 +102,7 @@ func action(c configuration, runtime string) error {
 		if info, err := os.Stat(timestamp); err == nil && time.Since(info.ModTime()) < refreshInterval {
 			return nil
 		}
-		if err := atomicWrite(timestamp, 0644, func(w io.Writer) error {
+		if err := atomicWrite(timestamp, 0644, func(w *os.File) error {
 			_, err := fmt.Fprintln(w, time.Now().Unix())
 			return err
 		}); err != nil {

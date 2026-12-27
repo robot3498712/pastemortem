@@ -149,6 +149,9 @@ func (p proxyConfig) trustedCIDRs(configPath string) ([]string, error) {
 	if len(values) == 0 && p.Header == "" && !p.Only {
 		return nil, nil
 	}
+	if strings.EqualFold(p.Header, "Authorization") {
+		return nil, fmt.Errorf("Authorization cannot be used as the proxy client address header")
+	}
 	if !headerName.MatchString(p.Header) || len(values) == 0 || len(values) > 1024 {
 		return nil, fmt.Errorf("proxy requires a client header and between 1 and 1024 trusted CIDRs")
 	}
@@ -201,7 +204,7 @@ func renderWeb(server string, cfg webRender) (string, error) {
 }
 
 const jailFilter = `[Definition]
-failregex = ^<HOST> - \S+ \[[^\]]*\] "POST [^"]+" 401 \d+(?: |$)
+failregex = ^<HOST> - \S+ \[[^\]]*\] "(?:POST [^"]+|GET (?:/[a-zA-Z0-9_-]+)+/api/status)" 401 \d+(?: |$)
 ignoreregex =
 `
 

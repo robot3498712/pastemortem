@@ -162,9 +162,9 @@ func putInstallFile(name string, f diskFile) error {
 		}
 		return err
 	}
-	return atomicWrite(name, f.mode, func(w io.Writer) error {
+	return atomicWrite(name, f.mode, func(w *os.File) error {
 		if runtime.GOOS == "linux" && os.Geteuid() == 0 {
-			if err := w.(*os.File).Chown(0, int(f.group)); err != nil {
+			if err := w.Chown(0, int(f.group)); err != nil {
 				return err
 			}
 		}

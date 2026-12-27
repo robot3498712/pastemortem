@@ -64,5 +64,9 @@ func (d *dashboardWeb) authFailure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip, _ := netip.ParseAddr(r.Header.Get("X-Dashboard-Client"))
-	fmt.Printf("%s - - [%s] \"POST %s\" 401 0\n", ip.Unmap(), time.Now().Format("02/Jan/2006:15:04:05 -0700"), d.url)
+	fmt.Print(authFailureLine(ip.Unmap(), r.Method, r.URL.EscapedPath(), time.Now()))
+}
+
+func authFailureLine(ip netip.Addr, method, route string, now time.Time) string {
+	return fmt.Sprintf("%s - - [%s] \"%s %s\" 401 0\n", ip, now.Format("02/Jan/2006:15:04:05 -0700"), method, route)
 }

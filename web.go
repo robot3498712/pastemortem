@@ -218,7 +218,9 @@ func (d *dashboardWeb) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
-	if r.Host != d.config.authority() || r.URL.EscapedPath() != d.url || len(r.URL.RawQuery) > 256 {
+	requestPath := r.URL.EscapedPath()
+	api := requestPath == d.url+statusAPIRoute
+	if r.Host != d.config.authority() || (requestPath != d.url && !api) || len(r.URL.RawQuery) > 256 {
 		http.NotFound(w, r)
 		return
 	}
@@ -234,6 +236,10 @@ func (d *dashboardWeb) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer d.apache.end(ip)
+	}
+	if api {
+		d.serveStatusAPI(w, r, d.currentConfig())
+		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, HEAD, POST")

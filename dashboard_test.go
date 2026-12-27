@@ -19,7 +19,7 @@ func TestHostData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := parseAPTUpdates("Listing..."); got == nil || len(got) != 0 {
+	if got, _ := parseAPTUpdates("Listing..."); got == nil || len(got) != 0 {
 		t.Fatalf("empty upgrade list: %v", got)
 	}
 	for name, line := range map[string]string{
@@ -34,7 +34,7 @@ func TestHostData(t *testing.T) {
 			t.Fatalf("%s: expected a public https listener, got %v", name, got)
 		}
 	}
-	updates := parseAPTUpdates("example/stable 2.1-1 amd64 [upgradable from: 2.0-1]\nfoo/trixie no-version all [upgradable from: 1]")
+	updates, _ := parseAPTUpdates("example/stable 2.1-1 amd64 [upgradable from: 2.0-1]\nfoo/trixie no-version all [upgradable from: 1]")
 	if len(updates) != 1 || updates["example"] != [2]string{"2.0-1", "2.1-1"} {
 		t.Fatalf("incorrect upgrades: %v", updates)
 	}

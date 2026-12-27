@@ -42,16 +42,17 @@ type collectionMetrics struct {
 }
 
 type statusSnapshot struct {
-	Generated  int64                `json:"generated"`
-	Services   []serviceRow         `json:"services"`
-	Errors     []string             `json:"source_errors"`
-	APTLocal   *int                 `json:"apt_local_count"`
-	APTUpdates map[string][2]string `json:"apt_updates"`
-	APTHeld    map[string][2]string `json:"apt_held,omitempty"`
-	Stats      map[string]any       `json:"stats"`
-	Fail2ban   banSnapshot          `json:"fail2ban"`
-	Inventory  *inventorySnapshot   `json:"inventory"`
-	Collection collectionMetrics    `json:"collection"`
+	Generated   int64                `json:"generated"`
+	Services    []serviceRow         `json:"services"`
+	Errors      []string             `json:"source_errors"`
+	APTLocal    *int                 `json:"apt_local_count"`
+	APTUpdates  map[string][2]string `json:"apt_updates"`
+	APTHeld     map[string][2]string `json:"apt_held,omitempty"`
+	APTSecurity int                  `json:"apt_security_updates,omitempty"`
+	Stats       map[string]any       `json:"stats"`
+	Fail2ban    banSnapshot          `json:"fail2ban"`
+	Inventory   *inventorySnapshot   `json:"inventory"`
+	Collection  collectionMetrics    `json:"collection"`
 }
 
 type boundedOutput struct {
@@ -158,6 +159,7 @@ type aptData struct {
 	localCount *int
 	updates    map[string][2]string
 	held       map[string][2]string
+	security   int
 	ok         bool
 }
 
@@ -191,20 +193,26 @@ func aptListsRefreshed(root string) (map[string]any, error) {
 	return map[string]any{"apt_lists_refreshed": latest}, nil
 }
 
-var upgradePattern = regexp.MustCompile(`^([a-z0-9][a-z0-9+.-]*)/\S+\s+(\S+)\s+\S+\s+\[upgradable from: ([^]]+)\]`)
+var upgradePattern = regexp.MustCompile(`^([a-z0-9][a-z0-9+.-]*)/(\S+)\s+(\S+)\s+\S+\s+\[upgradable from: ([^]]+)\]`)
 
-func parseAPTUpdates(text string) map[string][2]string {
+func parseAPTUpdates(text string) (map[string][2]string, int) {
 	updates := make(map[string][2]string)
+	security := make(map[string]bool)
 	for line := range strings.SplitSeq(text, "\n") {
 		match := upgradePattern.FindStringSubmatch(line)
 		if len(match) > 0 {
-			from, to := version(match[3]), version(match[2])
+			from, to := version(match[4]), version(match[3])
 			if from != "" && to != "" {
 				updates[match[1]] = [2]string{from, to}
+				for suite := range strings.SplitSeq(match[2], ",") {
+					if strings.HasSuffix(suite, "-security") {
+						security[match[1]] = true
+					}
+				}
 			}
 		}
 	}
-	return updates
+	return updates, len(security)
 }
 
 func readAPT(c configuration) aptData {
@@ -245,7 +253,8 @@ func readAPT(c configuration) aptData {
 		func() {
 			out, err := runCommand(15*time.Second, nil, "apt", "list", "--upgradable")
 			if err == nil {
-				data.updates, updatesOK = parseAPTUpdates(out), true
+				data.updates, data.security = parseAPTUpdates(out)
+				updatesOK = true
 			}
 		},
 		func() {
@@ -1019,6 +1028,7 @@ func collect(c configuration, state string, observeOnly bool) error {
 		report("APT", errors.New("APT data incomplete"))
 	}
 	snapshot.APTLocal, snapshot.APTUpdates, snapshot.APTHeld = apt.localCount, apt.updates, apt.held
+	snapshot.APTSecurity = apt.security
 	snapshot.Services = readServices(c, apt, latest, states)
 	sort.Strings(snapshot.Errors)
 	snapshot.Collection = collectionMetrics{

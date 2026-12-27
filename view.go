@@ -185,48 +185,103 @@ func aptListAge(s *statusSnapshot) int64 {
 	return (s.Generated - int64(refreshed)) / 86400
 }
 
-func activeWarnings(snapshot *statusSnapshot, stale bool) []string {
+func snapshotStale(s *statusSnapshot, now time.Time) bool {
+	return s.Generated <= 0 || s.Generated > now.Unix() || now.Unix()-s.Generated > 1200
+}
+
+type statusWarning struct {
+	statusIssue
+	detail string
+}
+
+func statusWarnings(snapshot *statusSnapshot, stale bool) []statusWarning {
 	s := snapshot.Stats
-	var lines []string
+	var warnings []statusWarning
+	add := func(kind, severity, message string) {
+		warnings = append(warnings, statusWarning{statusIssue: statusIssue{Severity: severity, Kind: kind, Message: message}})
+	}
+	detail := func(message string) { warnings[len(warnings)-1].detail = message }
 	if stale {
-		lines = append(lines, staleWarning)
+		add("snapshot_stale", pressingSeverity, staleWarning)
 	}
 	for _, source := range snapshot.Errors {
-		lines = append(lines, "Collection incomplete for "+source+".")
+		add("collection_incomplete", pressingSeverity, "One or more collection checks failed.")
+		detail("Collection incomplete for " + source + ".")
 	}
 	if inventory := snapshot.Inventory; inventory != nil {
 		for _, source := range keys(inventory.Sources) {
-			if counts := inventory.Sources[source]; counts != nil && counts.Streak >= 2 {
-				lines = append(lines, fmt.Sprintf("Inventory source %s has had %d consecutive failed or incomplete scans.", source, counts.Streak))
+			counts := inventory.Sources[source]
+			if counts == nil || (counts.OK && counts.Streak == 0) {
+				continue
 			}
+			add("inventory_scan_incomplete", pressingSeverity, "One or more inventory scans are incomplete.")
+			if counts.Streak >= 2 {
+				detail(fmt.Sprintf("Inventory source %s has had %d consecutive failed or incomplete scans.", source, counts.Streak))
+			} else {
+				detail("Inventory source " + source + " has an incomplete scan.")
+			}
+		}
+		if inventoryDrift(inventory) > 0 {
+			add("inventory_drift", pressingSeverity, "Inventory changes need review.")
+		}
+		if !inventory.Seeded || len(inventory.SourceReviews) > 0 {
+			add("inventory_baseline", advisorySeverity, "An inventory baseline needs review.")
 		}
 	}
 	if snapshot.APTUpdates == nil {
-		lines = append(lines, "The APT upgrade list is unavailable.")
+		add("apt_unavailable", pressingSeverity, "The APT upgrade list is unavailable.")
 	}
 	if days := aptListAge(snapshot); days >= maxAPTListDays {
-		lines = append(lines, fmt.Sprintf("The APT package lists are %d days old, so upgrades may be missing.", days))
+		add("apt_lists_stale", pressingSeverity, fmt.Sprintf("The APT package lists are %d days old, so upgrades may be missing.", days))
 	}
-	if failed, ok := s["failed_units"].([]any); !ok {
-		lines = append(lines, "Failed system unit status is unavailable.")
+	if snapshot.APTSecurity > 0 {
+		add("security_updates", pressingSeverity, fmt.Sprintf("%d APT package(s) have security updates pending.", snapshot.APTSecurity))
+	}
+	if failed, ok := failedUnits(s); !ok {
+		add("failed_units_unavailable", pressingSeverity, "Failed system unit status is unavailable.")
 	} else if len(failed) > 0 {
-		lines = append(lines, failedUnitWarning(len(failed)))
+		add("failed_units", pressingSeverity, failedUnitWarning(len(failed)))
 	}
 	if pending, _ := s["reboot_required"].(bool); pending {
-		lines = append(lines, "A reboot is required.")
+		add("reboot_required", advisorySeverity, "A reboot is required.")
 	}
 	if days, ok := numeric(s["tls_days"]); ok && days < 14 {
-		lines = append(lines, "Fewer than 14 days remain on the TLS certificate.")
+		add("tls_expiry", pressingSeverity, "Fewer than 14 days remain on the TLS certificate.")
 	}
-	if used, _ := numeric(s["root_used_pct"]); used >= 85 {
-		lines = append(lines, "The root filesystem is at least 85% full.")
+	switch used, _ := numeric(s["root_used_pct"]); {
+	case used >= 95:
+		add("root_disk", pressingSeverity, "The root filesystem is at least 95% full.")
+	case used >= 85:
+		add("root_disk", advisorySeverity, "The root filesystem is at least 85% full.")
 	}
 	if live, lok := numeric(s["claude_expiry"]); lok {
 		if saved, sok := numeric(s["claude_saved_expiry"]); sok && math.Abs(saved-live) > 5 {
-			lines = append(lines, "The live Claude SSH timer differs from the saved deadline.")
+			add("", advisorySeverity, "The live Claude SSH timer differs from the saved deadline.")
+		}
+	}
+	return warnings
+}
+
+func activeWarnings(snapshot *statusSnapshot, stale bool) []string {
+	var lines []string
+	for _, warning := range statusWarnings(snapshot, stale) {
+		if warning.detail != "" {
+			lines = append(lines, warning.detail)
+		} else {
+			lines = append(lines, warning.Message)
 		}
 	}
 	return lines
+}
+
+func inventoryDrift(inventory *inventorySnapshot) int {
+	total := 0
+	for _, source := range inventory.Sources {
+		if source != nil {
+			total += source.New + source.Changed + source.Gone
+		}
+	}
+	return max(total, len(inventory.Items))
 }
 
 // serviceFindings lists what the report says about each flagged service. Every
@@ -316,7 +371,7 @@ func promptExport(c configuration, s *statusSnapshot, warnings []string, measure
 	case incomplete:
 		opening = "Instructions: this report is old or incomplete, so it cannot show whether this host needs work. Refresh it first, then handle what the fresh status lists."
 	case len(warnings) > 0 || len(unchecked) > 0:
-		opening = "Instructions: nothing below needs an update or a repair. Look into the warnings and failed version checks, report the cause and change nothing."
+		opening = "Instructions: Look into the warnings and failed version checks, report the cause and change nothing."
 	}
 	lines := []string{opening, c.Name + " maintenance summary", "- Work directly over ssh " + c.SSHAlias + ".",
 		"- Never print passwords, keys or tokens, including those in container settings and environment files."}
@@ -429,7 +484,7 @@ func promptExport(c configuration, s *statusSnapshot, warnings []string, measure
 func buildPage(c configuration, s *statusSnapshot, csrf, message string, all, refreshing bool, now time.Time) pageData {
 	page := pageData{
 		URL: c.Path + "/", Host: c.Hostname, CSRF: csrf, Message: message, All: all, Refreshing: refreshing, Access: c.ClaudeAccess != "",
-		Timestamp: utc(s.Generated), Warnings: activeWarnings(s, now.Unix()-s.Generated > 1200), Readings: readings(s.Stats),
+		Timestamp: utc(s.Generated), Warnings: activeWarnings(s, snapshotStale(s, now)), Readings: readings(s.Stats),
 		Groups: serviceGroups(s.Services, all), Inventory: s.Inventory, Metrics: s.Collection, APTUpdates: s.APTUpdates, APTHeld: s.APTHeld,
 		APTLocal: s.APTLocal, Fail2ban: s.Fail2ban, ClaudeState: optionalText(s.Stats["claude_access"]),
 		Public: "unknown", Failed: "unknown", InventoryCommand: "sudo " + path.Base(c.deployment().inventoryShortcut()),
@@ -444,12 +499,12 @@ func buildPage(c configuration, s *statusSnapshot, csrf, message string, all, re
 	page.Export = promptExport(c, s, page.Warnings, page.Readings)
 	needsInventory := false
 	if inv := s.Inventory; inv != nil {
-		needsInventory = !inv.Seeded || len(inv.Items) > 0 || len(inv.SourceReviews) > 0
+		page.InventoryTotal = inventoryDrift(inv)
+		needsInventory = !inv.Seeded || page.InventoryTotal > 0 || len(inv.SourceReviews) > 0
 		for _, source := range inv.Sources {
 			if source == nil {
 				continue
 			}
-			page.InventoryTotal += source.New + source.Changed + source.Gone
 			needsInventory = needsInventory || source.Streak > 0 || !source.OK
 		}
 	}
