@@ -387,6 +387,11 @@ func readUpstream(c configuration, state string, now time.Time) (map[string]upst
 	return entries, nil
 }
 
+// releaseVersion reads a release tag. Some projects, Manticore among them, tag releases "release-1.2.3".
+func releaseVersion(tag string) string {
+	return version(strings.TrimPrefix(tag, "release-"))
+}
+
 func remoteVersion(client *http.Client, c component) string {
 	endpoint := "https://api.github.com/repos/" + c.Repository + "/releases/latest"
 	if c.CommitBranch != "" {
@@ -421,7 +426,7 @@ func remoteVersion(client *http.Client, c component) string {
 		}
 		return version(strings.ReplaceAll(release.Commit.Committer.Date[:10], "-", ".") + "+" + release.SHA[:9])
 	}
-	return version(release.Tag)
+	return releaseVersion(release.Tag)
 }
 
 func unitName(s string) string {

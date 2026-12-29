@@ -204,6 +204,14 @@ func TestFailedLookupKeepsVersion(t *testing.T) {
 	}
 }
 
+func TestReleaseTagForms(t *testing.T) {
+	for tag, want := range map[string]string{"1.2.3": "1.2.3", "v1.2.3": "1.2.3", "release-32.1.3": "32.1.3", "nightly": "", "release-": ""} {
+		if got := releaseVersion(tag); got != want {
+			t.Errorf("releaseVersion(%q) = %q, want %q", tag, got, want)
+		}
+	}
+}
+
 func TestHostWithoutFail2ban(t *testing.T) {
 	if _, err := trustedCommand("fail2ban-client"); err == nil {
 		t.Skip("Fail2ban is installed here")
