@@ -228,7 +228,7 @@ func readAPT(c configuration) aptData {
 	var showhold string
 	inParallel(
 		func() {
-			out, err := runCommand(15*time.Second, nil, "apt", "list", "--installed")
+			out, err := runCommand(35*time.Second, nil, "apt", "list", "--installed")
 			if err != nil {
 				return
 			}
@@ -251,14 +251,14 @@ func readAPT(c configuration) aptData {
 			data.localCount = &count
 		},
 		func() {
-			out, err := runCommand(15*time.Second, nil, "apt", "list", "--upgradable")
+			out, err := runCommand(35*time.Second, nil, "apt", "list", "--upgradable")
 			if err == nil {
 				data.updates, data.security = parseAPTUpdates(out)
 				updatesOK = true
 			}
 		},
 		func() {
-			out, err := runCommand(8*time.Second, nil, "apt-mark", "showhold")
+			out, err := runCommand(30*time.Second, nil, "apt-mark", "showhold")
 			showhold, heldOK = out, err == nil
 		},
 		func() {
@@ -266,7 +266,7 @@ func readAPT(c configuration) aptData {
 			if availableOK {
 				return
 			}
-			out, err := runCommand(12*time.Second, nil, append([]string{"apt-cache", "policy"}, p...)...)
+			out, err := runCommand(30*time.Second, nil, append([]string{"apt-cache", "policy"}, p...)...)
 			availableOK = err == nil
 			var pkg string
 			for line := range strings.SplitSeq(out, "\n") {

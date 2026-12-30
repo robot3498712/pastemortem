@@ -728,7 +728,7 @@ func scanManualPackages() (inventoryScan, error) {
 	result := newScan()
 	// APT walks its local cache. On slower hosts this can overlap with the
 	// other APT probes while the systemd collector is running at lower priority.
-	raw, err := runCommand(20*time.Second, nil, "apt-mark", "showmanual")
+	raw, err := runCommand(30*time.Second, nil, "apt-mark", "showmanual")
 	if err != nil {
 		return result, err
 	}
